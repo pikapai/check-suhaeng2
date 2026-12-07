@@ -1,0 +1,652 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>
+<title>수행평가 점수 검사기</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one column of three numbered steps (plan → possible scores → student check), like a grading packet; score grid styled as an answer-sheet strip, errors in red pen. */
+:root{
+  --paper:#f3f6f9; --surface:#ffffff; --ink:#1b2532; --muted:#5a6778; --line:#d7dee6;
+  --accent:#2350a8; --accent-soft:#e5ecf8; --accent-ink:#ffffff;
+  --red:#c42f28; --red-soft:#fbe8e6; --ok:#2b7a4c; --ok-soft:#e3f2e8; --warn:#9a6200; --warn-soft:#fbf0d9;
+  --cell-off:#e7ebf0;
+  --f-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"Consolas",monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#11151b; --surface:#19202a; --ink:#e5eaf0; --muted:#98a4b3; --line:#2b3440;
+  --accent:#7ea4ee; --accent-soft:#1c2940; --accent-ink:#0f1520;
+  --red:#ff7d70; --red-soft:#3a1f1c; --ok:#6cc690; --ok-soft:#162d1f; --warn:#e5b44f; --warn-soft:#33280f;
+  --cell-off:#252d38; color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --paper:#11151b; --surface:#19202a; --ink:#e5eaf0; --muted:#98a4b3; --line:#2b3440;
+  --accent:#7ea4ee; --accent-soft:#1c2940; --accent-ink:#0f1520;
+  --red:#ff7d70; --red-soft:#3a1f1c; --ok:#6cc690; --ok-soft:#162d1f; --warn:#e5b44f; --warn-soft:#33280f;
+  --cell-off:#252d38; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.6}
+.wrap{max-width:1040px;margin:0 auto;padding-inline:16px;padding-block:28px 64px;display:flex;flex-direction:column;gap:28px}
+header h1{font-size:1.75rem;line-height:1.25;margin:0 0 6px;text-wrap:balance;letter-spacing:-.01em}
+header p{margin:0;color:var(--muted);max-width:62ch}
+.privacy{display:inline-flex;gap:6px;align-items:center;margin-top:10px;font-size:.82rem;color:var(--ok);background:var(--ok-soft);padding:3px 10px;border-radius:999px}
+section.step{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.step-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.step-no{font-family:var(--f-mono);font-size:.8rem;color:var(--accent);border:1.5px solid var(--accent);border-radius:999px;width:26px;height:26px;display:inline-grid;place-items:center;flex:none;transform:translateY(-2px)}
+.step-head h2{margin:0;font-size:1.2rem}
+.step-head .sub{color:var(--muted);font-size:.88rem}
+.tag{font-size:.75rem;padding:2px 8px;border-radius:999px;background:var(--warn-soft);color:var(--warn);letter-spacing:.02em}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button,.btn{font:inherit;font-size:.9rem;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:7px 14px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+button:hover,.btn:hover{border-color:var(--accent)}
+button.primary,.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:500}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.ghost{border-color:transparent;background:transparent;color:var(--muted);padding:4px 8px}
+button.ghost:hover{color:var(--red)}
+button.danger{color:var(--red);border-color:var(--line)}
+button.danger:hover{border-color:var(--red);background:var(--red-soft)}
+.undo{display:inline-flex;gap:8px;align-items:center;font-size:.86rem;color:var(--muted)}
+.undo button{padding:3px 10px;font-size:.84rem}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input[type=text],input[type=number],select,textarea{font:inherit;font-size:.92rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:6px 9px;min-width:0}
+input.mono{font-family:var(--f-mono)}
+textarea{width:100%;min-height:110px;resize:vertical}
+.file-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.drop{border:1.5px dashed var(--line);border-radius:9px;padding:16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop .hint{color:var(--muted);font-size:.86rem;flex:1 1 220px;min-width:0}
+.status{font-size:.88rem;color:var(--muted);min-height:1.4em}
+.status.err{color:var(--red)}
+.status.ok{color:var(--ok)}
+details{font-size:.88rem}
+details summary{cursor:pointer;color:var(--muted)}
+details pre{white-space:pre-wrap;max-height:260px;overflow:auto;background:var(--paper);border:1px solid var(--line);padding:10px;border-radius:6px;font-family:var(--f-mono);font-size:.78rem}
+.notes{background:var(--warn-soft);color:var(--ink);border-radius:8px;padding:10px 14px;font-size:.88rem}
+.notes b{color:var(--warn)}
+.notes ul{margin:4px 0 0;padding-left:18px}
+
+/* plan editor */
+.plan-title{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.plan-title input{flex:1 1 240px;font-weight:500}
+.areas{display:flex;flex-direction:column;gap:12px}
+.area{border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.area-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.area-top input[type=text]{flex:1 1 200px;font-weight:700}
+.rep{display:inline-flex;align-items:center;gap:6px;font-size:.86rem;color:var(--muted);white-space:nowrap}
+.rep input{width:4.2em;font-family:var(--f-mono);text-align:right}
+.area-sum{font-size:.84rem;color:var(--muted);font-family:var(--f-mono)}
+.area-sum b{color:var(--ink);font-family:var(--f-body)}
+.area-sum.bad{color:var(--red)}
+.crit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:8px;align-items:center}
+.crit-head{font-size:.75rem;color:var(--muted);letter-spacing:.04em}
+.special{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:8px;align-items:center;border-top:1px dashed var(--line);padding-top:8px}
+.special label{font-size:.86rem;color:var(--muted)}
+@media (max-width:620px){
+  .crit,.special{grid-template-columns:1fr auto}
+  .crit input:first-child{grid-column:1 / -1}
+  .crit-head{display:none}
+  .special label{grid-column:1 / -1}
+}
+
+/* results */
+.stats{display:flex;gap:28px;flex-wrap:wrap}
+.stat .k{font-size:.78rem;color:var(--muted);letter-spacing:.04em}
+.stat .v{font-family:var(--f-mono);font-size:1.7rem;font-weight:500;line-height:1.2;font-variant-numeric:tabular-nums}
+.stat .v small{font-size:.9rem;color:var(--muted);font-family:var(--f-body)}
+.strip-wrap{display:flex;flex-direction:column;gap:6px}
+.strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(30px,1fr));gap:3px}
+.cell{font-family:var(--f-mono);font-size:.7rem;text-align:center;padding:4px 0;border-radius:3px;font-variant-numeric:tabular-nums;background:var(--accent-soft);color:var(--accent)}
+.cell.off{background:var(--cell-off);color:var(--muted);text-decoration:line-through;text-decoration-color:var(--red);opacity:.85}
+.legend{display:flex;gap:16px;font-size:.8rem;color:var(--muted);flex-wrap:wrap}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--accent-soft);border:1px solid var(--accent)}
+.legend span.off::before{background:var(--cell-off);border-color:var(--line)}
+.listline{font-family:var(--f-mono);font-size:.86rem;word-break:break-word}
+.listline .lbl{font-family:var(--f-body);color:var(--muted);font-size:.82rem;display:block}
+.listline.bad{color:var(--red)}
+
+/* sheet check */
+.mapping{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.mapping label{display:flex;flex-direction:column;gap:3px;font-size:.8rem;color:var(--muted)}
+.mapping select{width:100%}
+.summary{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.pill{font-size:.84rem;padding:3px 11px;border-radius:999px;font-weight:500}
+.pill.bad{background:var(--red-soft);color:var(--red)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-size:.76rem;color:var(--muted);font-weight:500;background:var(--paper);letter-spacing:.03em;position:sticky;top:0}
+td.num{font-family:var(--f-mono);text-align:right;font-variant-numeric:tabular-nums}
+td.num.bad{color:var(--red);background:var(--red-soft);font-weight:500;text-decoration:underline wavy var(--red);text-underline-offset:3px}
+td.num.blank{background:var(--warn-soft)}
+td.msg{white-space:normal;min-width:240px;font-size:.84rem}
+td.msg .e{color:var(--red);display:block}
+td.msg .w{color:var(--warn);display:block}
+td.msg .o{color:var(--ok)}
+tr:last-child td{border-bottom:none}
+.muted{color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>수행평가 점수 검사기</h1>
+    <p>평가계획의 채점 기준을 입력하면 학생이 받을 수 있는 점수의 경우를 모두 계산하고, 성적 엑셀에서 계획상 나올 수 없는 점수를 찾아냅니다.</p>
+    <span class="privacy">학생 성적 파일은 이 브라우저 안에서만 처리되며 어디로도 보내지 않습니다</span>
+  </header>
+
+  <!-- STEP 1 -->
+  <section class="step" id="step1">
+    <div class="step-head">
+      <span class="step-no">1</span><h2>평가계획 입력</h2>
+      <span class="tag" id="planDemoTag">예시 계획</span>
+    </div>
+    <div class="row">
+      <button class="primary" id="clearPlan">예시 지우고 새로 입력</button>
+      <span class="muted" style="font-size:.86rem">입력한 내용은 이 브라우저에 저장되어 다음에 열어도 남아 있습니다.</span>
+    </div>
+
+    <div class="plan-title">
+      <input type="text" id="planTitle" aria-label="평가 이름">
+    </div>
+    <div class="areas" id="areas"></div>
+    <div class="row">
+      <button id="addArea">+ 평가 영역 추가</button>
+      <button id="delArea" class="danger">− 평가 영역 삭제</button>
+      <span class="undo" id="undoBar" hidden><span id="undoMsg"></span><button id="undoBtn">되돌리기</button></span>
+    </div>
+    <p class="muted" style="margin:0;font-size:.84rem">점수는 쉼표나 띄어쓰기로 구분하고, <code>0~5</code>처럼 범위로 써도 됩니다. 한 영역 안의 채점 요소(예: 논술의 내용·형식)는 서로 더해지고, 영역끼리 더한 값이 총점입니다. 같은 평가를 여러 번 하면 ‘반복’에 횟수를 넣으세요(예: 10점짜리 5회 → 점수 <code>0~10</code>, 반복 5회). 회차 점수를 모두 더한 값이 그 영역 점수가 됩니다. ‘예외 점수’에는 미응시·미제출·결시처럼 영역 점수 전체를 대신하는 점수를 넣습니다. ‘− 평가 영역 삭제’는 맨 아래 영역을, 각 영역의 ‘이 영역 삭제’는 그 영역을 지웁니다. 잘못 지웠으면 ‘되돌리기’를 누르세요.</p>
+  </section>
+
+  <!-- STEP 2 -->
+  <section class="step" id="step2">
+    <div class="step-head"><span class="step-no">2</span><h2>나올 수 있는 점수</h2></div>
+    <div class="stats" id="stats"></div>
+    <div id="totalDetail"></div>
+  </section>
+
+  <!-- STEP 3 -->
+  <section class="step" id="step3">
+    <div class="step-head">
+      <span class="step-no">3</span><h2>학생 점수 검사</h2>
+      <span class="tag" id="sheetDemoTag">예시 학생</span>
+    </div>
+    <div class="drop" id="xlsDrop">
+      <label class="btn primary" for="xlsFile">성적 엑셀 선택</label>
+      <input class="file-input" type="file" id="xlsFile" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv">
+      <div class="hint">.xlsx, .xls, .csv 파일. 기본 양식은 7행이 제목 줄, A열 반/번호, B열 학번, C열 이름, D열부터 영역 점수(평가계획 순서, 영역마다 한 열)입니다. 반복 평가는 모든 회차를 더한 점수 한 열로 검사합니다. 양식이 다르면 아래에서 바꿀 수 있습니다.</div>
+    </div>
+    <div class="status" id="xlsStatus"></div>
+    <div class="mapping" id="mapping"></div>
+    <div class="summary" id="summary"></div>
+    <div class="table-wrap"><table id="resTable"></table></div>
+  </section>
+</div>
+
+<script>
+(() => {
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------- plan model ---------- */
+const DEMO_PLAN = {
+  title: "예시) 2학기 국어 수행평가 (100점)",
+  areas: [
+    { name: "논술", repeat: 1, criteria: [
+      { name: "내용", scores: "15, 12, 9, 6" },
+      { name: "표현", scores: "10, 8, 6, 4" },
+      { name: "분량·형식", scores: "5, 4, 3" } ], special: "5" },
+    { name: "발표", repeat: 1, criteria: [ { name: "발표 수행", scores: "20, 17, 14, 11, 8" } ], special: "5" },
+    { name: "단어 퀴즈", repeat: 5, criteria: [ { name: "맞힌 개수", scores: "0~10" } ], special: "" }
+  ]
+};
+const repOf = a => Math.max(1, Math.min(20, Math.floor(Number(a.repeat)) || 1));
+let plan = JSON.parse(JSON.stringify(DEMO_PLAN));
+let model = null;   // computed sets
+
+function parseNums(str) {
+  const out = [];
+  String(str ?? "").split(/[\s,，、/;]+/).forEach(t => {
+    t = t.replace(/점$/, "");
+    if (t === "") return;
+    const m = t.match(/^(-?\d+(?:\.\d+)?)\s*[~\-–]\s*(\d+(?:\.\d+)?)$/); // ranges like 0~10
+    if (m) {
+      let a = +m[1], b = +m[2]; if (a > b) [a, b] = [b, a];
+      if (Number.isInteger(a) && Number.isInteger(b) && b - a <= 500) for (let x = a; x <= b; x++) out.push(x);
+      return;
+    }
+    const n = Number(t);
+    if (Number.isFinite(n)) out.push(n);
+  });
+  return [...new Set(out)];
+}
+const decimals = n => Math.min(2, (String(n).split(".")[1] || "").length);
+
+function conv(m, arr) {
+  const r = new Map();
+  for (const [k, c] of m) for (const v of arr) r.set(k + v, (r.get(k + v) || 0) + c);
+  return r;
+}
+
+function convW(m1, m2) {
+  const r = new Map();
+  for (const [k, c] of m1) for (const [v, d] of m2) r.set(k + v, (r.get(k + v) || 0) + c * d);
+  return r;
+}
+
+function computeModel() {
+  const parsed = plan.areas.map(a => ({
+    name: a.name.trim() || "(이름 없음)",
+    repeat: repOf(a),
+    crit: a.criteria.map(c => parseNums(c.scores)).filter(x => x.length),
+    special: parseNums(a.special)
+  }));
+  let dec = 0;
+  parsed.forEach(a => { a.crit.flat().concat(a.special).forEach(n => dec = Math.max(dec, decimals(n))); });
+  const S = 10 ** dec;
+  const sc = x => Math.round(x * S);
+  const areas = parsed.map(a => {
+    let m = new Map();
+    if (a.crit.length) { m = new Map([[0, 1]]); a.crit.forEach(c => m = conv(m, c.map(sc))); }
+    a.special.forEach(v => { const k = sc(v); m.set(k, (m.get(k) || 0) + 1); });
+    // 반복 평가: 한 회의 점수 분포를 회수만큼 더함 (예외 점수도 회마다 적용)
+    const one = m;
+    let all = one;
+    if (one.size) for (let r = 1; r < a.repeat; r++) all = convW(all, one);
+    const sortKeys = mm => [...mm.keys()].sort((x, y) => x - y);
+    return { name: a.name, repeat: a.repeat, one, oneSorted: sortKeys(one), map: all, sorted: sortKeys(all) };
+  });
+  const used = areas.filter(a => a.map.size);
+  // weighted convolution keeps combination counts
+  let total = new Map([[0, 1]]);
+  used.forEach(a => { total = convW(total, a.map); });
+  if (!used.length) total = new Map();
+  // display unit
+  const allKeys = [...total.keys()].concat(...areas.map(a => a.sorted));
+  let unit = 1;
+  if (S > 1) unit = allKeys.every(k => k % S === 0) ? S : (allKeys.every(k => k % (S / 2) === 0) ? S / 2 : 1);
+  return { S, unit, areas, total, totalSorted: [...total.keys()].sort((x, y) => x - y) };
+}
+
+const fmt = (k, S) => { const v = k / S; return Number.isInteger(v) ? String(v) : String(+v.toFixed(2)); };
+function ranges(sorted, unit, S) {
+  const out = []; let i = 0;
+  while (i < sorted.length) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] - sorted[j] === unit) j++;
+    if (j - i >= 2) out.push(fmt(sorted[i], S) + "–" + fmt(sorted[j], S));
+    else for (let t = i; t <= j; t++) out.push(fmt(sorted[t], S));
+    i = j + 1;
+  }
+  return out.join(", ");
+}
+function gaps(sorted, set, unit) {
+  if (!sorted.length) return [];
+  const g = []; const lo = sorted[0], hi = sorted[sorted.length - 1];
+  const start = Math.ceil(lo / unit) * unit;
+  for (let x = start; x <= hi; x += unit) if (!set.has(x)) g.push(x);
+  return g;
+}
+
+/* ---------- plan editor ---------- */
+function renderEditor() {
+  $("#planTitle").value = plan.title;
+  const box = $("#areas"); box.innerHTML = "";
+  plan.areas.forEach((a, ai) => {
+    const el = document.createElement("div"); el.className = "area";
+    el.innerHTML = `
+      <div class="area-top">
+        <input type="text" id="an${ai}" data-a="${ai}" data-f="name" value="${esc(a.name)}" placeholder="영역 이름 (예: 논술)" aria-label="영역 이름">
+        <label class="rep" for="rp${ai}">반복 <input type="number" id="rp${ai}" data-a="${ai}" data-f="repeat" min="1" max="20" value="${repOf(a)}"> 회</label>
+        <button class="danger" data-del-area="${ai}" title="이 영역 삭제">이 영역 삭제</button>
+      </div>
+      <div class="crit crit-head"><span>채점 요소</span><span>줄 수 있는 점수</span><span></span></div>
+      ${a.criteria.map((c, ci) => `
+        <div class="crit">
+          <input type="text" id="cn${ai}_${ci}" data-a="${ai}" data-c="${ci}" data-f="cname" value="${esc(c.name)}" placeholder="채점 요소" aria-label="채점 요소 이름">
+          <input type="text" class="mono" id="cs${ai}_${ci}" data-a="${ai}" data-c="${ci}" data-f="scores" value="${esc(c.scores)}" placeholder="예: 10, 8, 6, 4" aria-label="줄 수 있는 점수">
+          <button class="ghost" data-del-crit="${ai}_${ci}" title="요소 삭제">✕</button>
+        </div>`).join("")}
+      <div><button class="ghost" style="color:var(--accent)" data-add-crit="${ai}">+ 채점 요소 추가</button></div>
+      <div class="special">
+        <label for="sp${ai}">예외 점수 (미응시·미제출 등${repOf(a) > 1 ? ", 회마다 적용" : ""})</label>
+        <input type="text" class="mono" id="sp${ai}" data-a="${ai}" data-f="special" value="${esc(a.special)}" placeholder="예: 2">
+        <span></span>
+      </div>
+      <div class="area-sum" id="asum${ai}"></div>`;
+    box.appendChild(el);
+  });
+  updateDelBtn();
+}
+$("#areas").addEventListener("input", e => {
+  const t = e.target, ai = +t.dataset.a, f = t.dataset.f;
+  if (f === "name") plan.areas[ai].name = t.value;
+  else if (f === "cname") plan.areas[ai].criteria[+t.dataset.c].name = t.value;
+  else if (f === "scores") plan.areas[ai].criteria[+t.dataset.c].scores = t.value;
+  else if (f === "special") plan.areas[ai].special = t.value;
+  else if (f === "repeat") {
+    plan.areas[ai].repeat = t.value;
+    const lbl = $(`label[for="sp${ai}"]`);
+    if (lbl) lbl.textContent = `예외 점수 (미응시·미제출 등${repOf(plan.areas[ai]) > 1 ? ", 회마다 적용" : ""})`;
+  }
+  markPlanEdited(); recompute(true);
+});
+$("#areas").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.delArea != null) { deleteArea(+b.dataset.delArea); return; }
+  else if (b.dataset.delCrit) { const [a, c] = b.dataset.delCrit.split("_").map(Number); plan.areas[a].criteria.splice(c, 1); }
+  else if (b.dataset.addCrit != null) plan.areas[+b.dataset.addCrit].criteria.push({ name: "", scores: "" });
+  else return;
+  markPlanEdited(); renderEditor(); recompute(true);
+});
+$("#planTitle").addEventListener("input", e => { plan.title = e.target.value; markPlanEdited(); });
+$("#addArea").onclick = () => { plan.areas.push({ name: "", repeat: 1, criteria: [{ name: "", scores: "" }], special: "" }); markPlanEdited(); renderEditor(); recompute(true); };
+let undoTimer = null, lastDeleted = null;
+function updateDelBtn() { $("#delArea").disabled = plan.areas.length === 0; }
+function deleteArea(i) {
+  if (i < 0 || i >= plan.areas.length) return;
+  const [area] = plan.areas.splice(i, 1);
+  lastDeleted = { area, i };
+  $("#undoMsg").textContent = `‘${area.name.trim() || "이름 없는 영역"}’ 영역을 삭제했습니다.`;
+  $("#undoBar").hidden = false;
+  clearTimeout(undoTimer); undoTimer = setTimeout(() => { $("#undoBar").hidden = true; lastDeleted = null; }, 10000);
+  markPlanEdited(); renderEditor(); recompute(true);
+}
+$("#delArea").onclick = () => deleteArea(plan.areas.length - 1);
+$("#undoBtn").onclick = () => {
+  if (!lastDeleted) return;
+  plan.areas.splice(Math.min(lastDeleted.i, plan.areas.length), 0, lastDeleted.area);
+  lastDeleted = null; clearTimeout(undoTimer); $("#undoBar").hidden = true;
+  markPlanEdited(); renderEditor(); recompute(true);
+};
+$("#clearPlan").onclick = () => {
+  plan = { title: "", areas: [{ name: "", repeat: 1, criteria: [{ name: "", scores: "" }, { name: "", scores: "" }], special: "" }] };
+  markPlanEdited(); renderEditor(); recompute(false); $("#an0")?.focus();
+};
+const STORE = "score-checker-plan-v1";
+let saveTimer = null;
+function markPlanEdited() {
+  $("#planDemoTag").hidden = true; $("#clearPlan").textContent = "새 계획 입력";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(plan)); } catch {} }, 400);
+}
+function loadSaved() {
+  try {
+    const p = JSON.parse(localStorage.getItem(STORE) || "null");
+    if (p && Array.isArray(p.areas)) {
+      plan = { title: String(p.title ?? ""), areas: p.areas.map(a => ({ name: String(a.name ?? ""), special: String(a.special ?? ""), repeat: repOf(a),
+        criteria: (Array.isArray(a.criteria) ? a.criteria : []).map(c => ({ name: String(c.name ?? ""), scores: String(c.scores ?? "") })) })) };
+      $("#planDemoTag").hidden = true; $("#clearPlan").textContent = "새 계획 입력";
+    }
+  } catch {}
+}
+
+/* ---------- step 2 render ---------- */
+function recompute(keepMapping) {
+  model = computeModel();
+  const { S, unit, areas, total, totalSorted } = model;
+  areas.forEach((a, i) => {
+    const el = $("#asum" + i); if (!el) return;
+    if (!a.map.size) { el.className = "area-sum bad"; el.textContent = "점수가 입력되지 않아 총점 계산에서 빠집니다."; return; }
+    el.className = "area-sum";
+    el.innerHTML = a.repeat > 1
+      ? `<b>1회 가능한 점수 ${a.oneSorted.length}가지</b> · ${esc(ranges(a.oneSorted, unit, S))}<br><b>${a.repeat}회 합계 가능한 점수 ${a.sorted.length}가지</b> · ${esc(ranges(a.sorted, unit, S))}`
+      : `<b>가능한 점수 ${a.sorted.length}가지</b> · ${esc(ranges(a.sorted, unit, S))}`;
+  });
+  const st = $("#stats"), det = $("#totalDetail");
+  if (!totalSorted.length) {
+    st.innerHTML = `<div class="muted">평가 영역에 점수를 입력하면 여기에 계산 결과가 나옵니다.</div>`; det.innerHTML = "";
+  } else {
+    let combos = 0; total.forEach(c => combos += c);
+    const g = gaps(totalSorted, total, unit);
+    st.innerHTML = `
+      <div class="stat"><div class="k">나올 수 있는 총점</div><div class="v">${totalSorted.length}<small> 가지</small></div></div>
+      <div class="stat"><div class="k">점수 범위</div><div class="v">${fmt(totalSorted[0], S)}–${fmt(totalSorted.at(-1), S)}<small> 점</small></div></div>
+      <div class="stat"><div class="k">범위 안에서 나올 수 없는 점수</div><div class="v" style="color:${g.length ? "var(--red)" : "inherit"}">${g.length}<small> 가지</small></div></div>
+      <div class="stat"><div class="k">채점 결과 조합</div><div class="v">${combos.toLocaleString("ko-KR")}<small> 가지</small></div></div>`;
+    const hi = totalSorted.at(-1), lo = Math.min(0, totalSorted[0]);
+    const n = Math.floor((hi - lo) / unit) + 1;
+    let html = "";
+    if (n <= 400) {
+      html += `<div class="strip-wrap"><div class="legend"><span>나올 수 있음</span><span class="off">나올 수 없음</span></div><div class="strip">`;
+      for (let x = lo; x <= hi; x += unit) {
+        const on = total.has(x);
+        html += `<div class="cell${on ? "" : " off"}" title="${fmt(x, S)}점${on ? ` · ${total.get(x)}가지 조합` : " · 나올 수 없음"}">${fmt(x, S)}</div>`;
+      }
+      html += `</div></div>`;
+    }
+    html += `<div class="listline" style="margin-top:12px"><span class="lbl">나올 수 있는 총점</span>${esc(ranges(totalSorted, unit, S))}</div>`;
+    if (g.length) html += `<div class="listline bad" style="margin-top:8px"><span class="lbl">최저~최고점 사이에서 나올 수 없는 총점</span>${esc(ranges(g, unit, S))}</div>`;
+    det.innerHTML = html;
+  }
+  if (sheet) { if (!keepMapping || mapping.sig !== layoutSig()) guessMapping(); renderMapping(); runCheck(); }
+}
+
+/* ---------- lazy script loader ---------- */
+const loaded = {};
+function loadScript(src) {
+  return loaded[src] ||= new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("load " + src));
+    document.head.appendChild(s);
+  });
+}
+const ensureXlsx = () => loadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js");
+
+function wireDrop(el, handler, test) {
+  el.addEventListener("dragover", e => { e.preventDefault(); el.classList.add("over"); });
+  el.addEventListener("dragleave", () => el.classList.remove("over"));
+  el.addEventListener("drop", e => { e.preventDefault(); el.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f && test(f)) handler(f); });
+}
+
+/* ---------- sheet ---------- */
+let sheet = null;   // {name, rows, header, sheets?, wb?}
+let mapping = { cls: -1, sid: -1, name: -1, total: -1, areas: [] };
+let onlyBad = false;
+
+// 학교 성적 양식 기본값: 7행이 제목 줄, A 반/번호 · B 학번 · C 이름, D열부터 영역 점수 (평가계획 순서)
+const DEFAULT_LAYOUT = { header: 6, cls: 0, sid: 1, name: 2, firstScore: 3 };
+
+const DEMO_ROWS = [
+  ["2026학년도 2학기 국어 수행평가 성적 (예시)"],
+  [], ["교과: 국어", "", "학년: 1"], [], [], [],
+  ["반/번호", "학번", "이름", "논술", "발표", "단어 퀴즈", "합계"],
+  ["1-01", 10101, "예시학생 01", 27, 17, 44, 88],
+  ["1-02", 10102, "예시학생 02", 30, 20, 50, 100],
+  ["1-03", 10103, "예시학생 03", 12, 14, 40, 66],
+  ["1-04", 10104, "예시학생 04", 22, 16, 45, 83],
+  ["1-05", 10105, "예시학생 05", 25, 11, 46, 81],
+  ["1-06", 10106, "예시학생 06", 5, 5, 0, 10],
+  ["1-07", 10107, "예시학생 07", 18, 14, 52, 84],
+  ["1-08", 10108, "예시학생 08", 29, 20, 47, 96],
+  ["1-09", 10109, "예시학생 09", 21, 8, "", 59]
+];
+
+const colName = i => { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+const norm = s => String(s ?? "").replace(/[\s()（）\[\]{}·.,:_\-]/g, "").toLowerCase();
+
+function findHeader(rows) {
+  if (rows.length > DEFAULT_LAYOUT.header + 1) return DEFAULT_LAYOUT.header;
+  for (let i = 0; i < Math.min(rows.length, 15); i++) {
+    if (rows[i].some(c => /이름|성명|번호|합계|총점/.test(String(c)))) return i;
+  }
+  for (let i = 0; i < Math.min(rows.length, 15); i++) if (rows[i].filter(c => String(c).trim()).length >= 2) return i;
+  return 0;
+}
+function headers() {
+  const h = sheet.rows[sheet.header] || [];
+  const width = Math.max(...sheet.rows.map(r => r.length), 0);
+  return Array.from({ length: width }, (_, i) => String(h[i] ?? "").trim() ? `${colName(i)} · ${String(h[i]).trim()}` : `${colName(i)} 열`);
+}
+function guessMapping() {
+  const h = (sheet.rows[sheet.header] || []).map(c => String(c ?? "").trim());
+  const width = Math.max(...sheet.rows.map(r => r.length), 0);
+  const L = DEFAULT_LAYOUT;
+  const at = i => (i < width ? i : -1);
+  mapping.cls = at(L.cls); mapping.sid = at(L.sid); mapping.name = at(L.name);
+  // 영역 점수는 D열부터 평가계획에 입력한 순서대로 한 열씩 (반복 평가는 모든 회차를 더한 점수 한 열)
+  mapping.areas = model.areas.map((a, i) => at(L.firstScore + i));
+  const used = new Set([L.cls, L.sid, L.name, ...mapping.areas]);
+  mapping.total = h.findIndex((c, k) => !used.has(k) && /합계|총점|총합|^계$|^합$|^소계$/.test(c));
+  mapping.sig = layoutSig();
+}
+function layoutSig() { return String(model.areas.length); }
+function renderMapping() {
+  const box = $("#mapping");
+  const hs = headers();
+  const opts = sel => `<option value="-1"${sel === -1 ? " selected" : ""}>(검사 안 함)</option>` + hs.map((h, i) => `<option value="${i}"${sel === i ? " selected" : ""}>${esc(h)}</option>`).join("");
+  let html = "";
+  if (sheet.sheets && sheet.sheets.length > 1)
+    html += `<label>시트<select id="mSheet">${sheet.sheets.map(n => `<option${n === sheet.name ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
+  html += `<label>제목 줄 (엑셀 행 번호)<input type="number" id="mHeader" min="1" max="${sheet.rows.length}" value="${sheet.header + 1}"></label>`;
+  html += `<label>반/번호 열<select id="mCls">${opts(mapping.cls).replace("(검사 안 함)", "(없음)")}</select></label>`;
+  html += `<label>학번 열<select id="mSid">${opts(mapping.sid).replace("(검사 안 함)", "(없음)")}</select></label>`;
+  html += `<label>이름 열<select id="mName">${opts(mapping.name).replace("(검사 안 함)", "(없음)")}</select></label>`;
+  model.areas.forEach((a, i) => {
+    html += `<label>${esc(a.name)} 점수 열${a.repeat > 1 ? ` (${a.repeat}회 합계)` : ""}<select id="mArea${i}" data-i="${i}">${opts(mapping.areas[i] ?? -1)}</select></label>`;
+  });
+  html += `<label>총점 열<select id="mTotal">${opts(mapping.total)}</select></label>`;
+  box.innerHTML = html;
+}
+$("#mapping").addEventListener("change", async e => {
+  const t = e.target;
+  if (t.id === "mSheet") { selectSheet(t.value); return; }
+  if (t.id === "mHeader") { const v = Math.max(1, Math.min(sheet.rows.length, +t.value || 1)); sheet.header = v - 1; guessMapping(); renderMapping(); runCheck(); return; }
+  if (t.id === "mName") mapping.name = +t.value;
+  else if (t.id === "mCls") mapping.cls = +t.value;
+  else if (t.id === "mSid") mapping.sid = +t.value;
+  else if (t.id === "mTotal") mapping.total = +t.value;
+  else if (t.dataset.i != null) mapping.areas[+t.dataset.i] = +t.value;
+  runCheck();
+});
+
+function toNum(v) {
+  if (typeof v === "number") return v;
+  const s = String(v ?? "").trim().replace(/점$/, "");
+  if (s === "") return null;
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+function inMap(v, sorted, S) {
+  const k = v * S;
+  return Math.abs(k - Math.round(k)) < 1e-6 && sorted.includes(Math.round(k));
+}
+function nearest(v, sorted, S) {
+  const k = v * S; let lo = null, hi = null;
+  for (const x of sorted) { if (x < k) lo = x; else if (x > k) { hi = x; break; } }
+  return [lo, hi].filter(x => x != null).map(x => fmt(x, S)).join(" 또는 ");
+}
+
+function runCheck() {
+  const { S, areas, totalSorted } = model;
+  const res = [];
+  // 영역마다 점수 열 하나 (반복 평가는 모든 회차를 더한 점수)
+  const cols = [];
+  areas.forEach((a, i) => {
+    const c = mapping.areas[i];
+    if (c >= 0 && a.map.size) cols.push({ i, c, label: a.repeat > 1 ? `${a.name} (${a.repeat}회 합계)` : a.name });
+  });
+  const usedAreas = areas.map((a, i) => i).filter(i => areas[i].map.size);
+  const same = (x, y) => Math.round(x * S) === Math.round(y * S);
+  for (let r = sheet.header + 1; r < sheet.rows.length; r++) {
+    const row = sheet.rows[r];
+    if (!row || row.every(c => String(c ?? "").trim() === "")) continue;
+    const cellText = c => (c >= 0 ? String(row[c] ?? "") : "");
+    const name = cellText(mapping.name), cls = cellText(mapping.cls), sid = cellText(mapping.sid);
+    const errs = [], warns = [];
+    const cells = [];
+    const areaVal = {};
+    for (const col of cols) {
+      const a = areas[col.i], raw = row[col.c], v = toNum(raw);
+      let cc = "";
+      if (v === null) { cc = "blank"; warns.push(`${a.name}: 빈칸`); }
+      else if (Number.isNaN(v)) { cc = "bad"; errs.push(`${a.name}: 숫자가 아님(${String(raw)})`); }
+      else {
+        if (!inMap(v, a.sorted, S)) { cc = "bad"; errs.push(`${a.name} ${v}점은 나올 수 없음 (가까운 점수: ${nearest(v, a.sorted, S)})`); }
+        areaVal[col.i] = v;
+      }
+      cells.push({ raw: raw ?? "", cls: cc });
+    }
+    let tcell = null;
+    if (mapping.total >= 0 && totalSorted.length) {
+      const raw = row[mapping.total], v = toNum(raw); let cc = "";
+      if (v === null) { cc = "blank"; warns.push("총점: 빈칸"); }
+      else if (Number.isNaN(v)) { cc = "bad"; errs.push(`총점: 숫자가 아님(${String(raw)})`); }
+      else {
+        if (!inMap(v, totalSorted, S)) { cc = "bad"; errs.push(`총점 ${v}점은 나올 수 없음 (가까운 점수: ${nearest(v, totalSorted, S)})`); }
+        if (usedAreas.length && usedAreas.every(i => areaVal[i] != null)) {
+          const sum = usedAreas.reduce((s, i) => s + areaVal[i], 0);
+          if (!same(sum, v)) { cc = "bad"; errs.push(`영역 점수 합 ${+sum.toFixed(2)}점과 총점 ${v}점이 다름`); }
+        }
+      }
+      tcell = { raw: raw ?? "", cls: cc };
+    }
+    if (!cols.length && !tcell) continue;
+    res.push({ row: r + 1, cls, sid, name, cells, tcell, errs, warns, status: errs.length ? "bad" : warns.length ? "warn" : "ok" });
+  }
+  renderResults(res, cols);
+}
+
+function renderResults(res, cols) {
+  const bad = res.filter(r => r.status === "bad").length, warn = res.filter(r => r.status === "warn").length;
+  const sm = $("#summary"), tb = $("#resTable");
+  if (!cols.length && mapping.total < 0) {
+    sm.innerHTML = `<span class="muted">검사할 점수 열을 위에서 골라 주세요.</span>`; tb.innerHTML = ""; return;
+  }
+  sm.innerHTML = `
+    <span class="pill ${bad ? "bad" : "ok"}">${bad ? `나올 수 없는 점수 ${bad}명` : "모든 점수가 계획과 맞습니다"}</span>
+    ${warn ? `<span class="pill warn">빈칸 ${warn}명</span>` : ""}
+    <span class="muted" style="font-size:.86rem">학생 ${res.length}명 검사</span>
+    <label class="row" style="gap:6px;font-size:.86rem;margin-left:auto"><input type="checkbox" id="onlyBad"${onlyBad ? " checked" : ""}> 문제 있는 학생만</label>
+    <button id="copyBad"${bad + warn ? "" : " disabled"}>문제 목록 복사</button>`;
+  const show = onlyBad ? res.filter(r => r.status !== "ok") : res;
+  tb.innerHTML = `<thead><tr><th>행</th><th>반/번호</th><th>학번</th><th>이름</th>${cols.map(x => `<th style="text-align:right">${esc(x.label)}</th>`).join("")}${res.some(r => r.tcell) ? `<th style="text-align:right">총점</th>` : ""}<th>결과</th></tr></thead><tbody>` +
+    (show.length ? show.map(r => `<tr>
+      <td class="num muted">${r.row}</td><td>${esc(r.cls)}</td><td class="muted">${esc(r.sid)}</td><td>${esc(r.name)}</td>
+      ${r.cells.map(c => `<td class="num ${c.cls}">${esc(c.raw)}</td>`).join("")}
+      ${r.tcell ? `<td class="num ${r.tcell.cls}">${esc(r.tcell.raw)}</td>` : ""}
+      <td class="msg">${r.errs.map(e => `<span class="e">${esc(e)}</span>`).join("")}${r.warns.map(e => `<span class="w">${esc(e)}</span>`).join("")}${r.status === "ok" ? `<span class="o">정상</span>` : ""}</td>
+    </tr>`).join("") : `<tr><td colspan="${cols.length + 6}" class="muted">표시할 학생이 없습니다.</td></tr>`) + "</tbody>";
+  $("#onlyBad").onchange = e => { onlyBad = e.target.checked; renderResults(res, cols); };
+  $("#copyBad").onclick = async () => {
+    const lines = ["행\t반/번호\t학번\t이름\t내용"].concat(res.filter(r => r.status !== "ok").map(r => `${r.row}\t${r.cls}\t${r.sid}\t${r.name}\t${r.errs.concat(r.warns).join(" / ")}`));
+    const txt = lines.join("\n");
+    try { await navigator.clipboard.writeText(txt); $("#xlsStatus").textContent = "문제 목록을 복사했습니다. 엑셀에 붙여넣을 수 있습니다."; $("#xlsStatus").className = "status ok"; }
+    catch { const ta = document.createElement("textarea"); ta.value = txt; ta.style.cssText = "width:100%;min-height:120px"; $("#xlsStatus").replaceChildren(ta); ta.select(); }
+  };
+}
+
+let wb = null;
+function selectSheet(name) {
+  const ws = wb.Sheets[name];
+  // 시트의 사용 범위가 A1이 아닌 곳에서 시작해도 엑셀 행·열 번호가 그대로 맞도록 A1부터 읽음
+  const range = XLSX.utils.decode_range(ws["!ref"] || "A1");
+  range.s.r = 0; range.s.c = 0;
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: true, blankrows: true, range });
+  sheet = { name, rows, header: findHeader(rows), sheets: wb.SheetNames };
+  guessMapping(); renderMapping(); runCheck();
+}
+async function handleXls(file) {
+  if (!file) return;
+  const st = $("#xlsStatus"); st.className = "status"; st.textContent = "파일을 읽는 중…";
+  try {
+    await ensureXlsx();
+    wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: "array" });
+    $("#sheetDemoTag").hidden = true;
+    selectSheet(wb.SheetNames[0]);
+    st.textContent = `${file.name} 을(를) 불러왔습니다. 열 연결이 맞는지 확인하세요.`; st.className = "status ok";
+  } catch (e) { console.error(e); st.textContent = "엑셀 파일을 읽지 못했습니다. .xlsx, .xls, .csv 파일인지 확인해 주세요."; st.className = "status err"; }
+}
+$("#xlsFile").onchange = e => { handleXls(e.target.files[0]); e.target.value = ""; };
+wireDrop($("#xlsDrop"), handleXls, f => /\.(xlsx|xls|csv)$/i.test(f.name));
+
+/* ---------- boot ---------- */
+loadSaved();
+renderEditor();
+model = computeModel();
+sheet = { name: "예시", rows: DEMO_ROWS, header: DEFAULT_LAYOUT.header };
+guessMapping();
+recompute(true);
+})();
+</script>
+
+</body></html>
